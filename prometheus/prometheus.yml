@@ -23,8 +23,11 @@ scrape_configs:
       - targets: ['payment:8004'] 
 
   - job_name: 'inventory'
-    static_configs:
-      - targets: ['inventory:8005']
+    dns_sd_configs:
+      - names:
+          - 'inventory-headless.ticketmei.svc.cluster.local'
+        type: 'A'
+        port: 8005
 
   - job_name: 'rabbitmq'
     static_configs:
