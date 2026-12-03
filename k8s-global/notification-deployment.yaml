@@ -74,7 +74,7 @@ metadata:
   name: notification-monitor
   namespace: grupo09
   labels:
-    release: kube-prometheus-stack-prometheus
+    release: kube-prometheus-stack
 spec:
   selector:
     matchLabels:
