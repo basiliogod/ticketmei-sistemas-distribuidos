@@ -1,0 +1,6 @@
+[
+  { "event_id": 101, "total_tickets": 60000, "available_tickets": 60000 },
+  { "event_id": 102, "total_tickets": 50000, "available_tickets": 50000 },
+  { "event_id": 103, "total_tickets": 55000, "available_tickets": 55000 },
+  { "event_id": 104, "total_tickets": 20000, "available_tickets": 20000 }
+]
