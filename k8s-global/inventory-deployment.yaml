@@ -18,7 +18,7 @@ spec:
         runAsUser: 1000
       containers:
       - name: inventory
-        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/inventory:11ece755f6d34f4b8783ccd17b58e4a498a4eebd
+        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/inventory:0b6e59a699cb83a659f9c7367004d1e9211c99b5
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
