@@ -90,7 +90,11 @@ export default function (data) {
     timeout: "15s",
   };
 
-  const res = http.post(`${BASE_URL}/orders`, payload, params);
+ // Tentar enviar a encomenda (POST /orders) com até 5 tentativas em caso de falha de rede
+  let res = http.post(`${BASE_URL}/orders`, payload, params);
+  for (let attempt = 0; attempt < 5 && res.status === 0; attempt++) {
+    res = http.post(`${BASE_URL}/orders`, payload, params);
+  }
 
   if (res.status === 201) {
     // Saga concluída com sucesso (Reserva -> Pagamento -> Confirmação)

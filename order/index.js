@@ -8,6 +8,7 @@ const app = express();
 app.use(express.json());
 
 const PORT = process.env.PORT || 8002;
+const INVENTORY_URL = process.env.INVENTORY_URL || 'http://inventory:8005';
 const PAYMENT_URL = process.env.PAYMENT_URL || 'http://payment:8004';
 
 function getRabbitMQUrl() {
@@ -28,6 +29,9 @@ const RABBITMQ_URL = getRabbitMQUrl();
 const EXCHANGE_NAME = 'orders.exchange';
 const QUEUE_NAME = 'order_notifications';
 
+// ============================================================================
+// MÉTRICAS PROMETHEUS (Fase 1 + Fase 2 Sagas)
+// ============================================================================
 const ordersInitiatedTotal = new client.Counter({
   name: 'orders_initiated_total',
   help: 'Total de encomendas iniciadas no servico Order',
@@ -50,8 +54,34 @@ const paymentClientRequestsTotal = new client.Counter({
   labelNames: ['status'],
 });
 
+// Métricas obrigatórias da Fase 2 (Sagas)
+const sagaTransactionsInitiatedTotal = new client.Counter({
+  name: 'saga_transactions_initiated_total',
+  help: 'Total de fluxos de checkout (Sagas) iniciados',
+});
+
+const sagaTransactionsSuccessTotal = new client.Counter({
+  name: 'saga_transactions_success_total',
+  help: 'Total de Sagas concluidas com sucesso',
+});
+
+const sagaTransactionsAbortedTotal = new client.Counter({
+  name: 'saga_transactions_aborted_total',
+  help: 'Total de Sagas abortadas/falhadas',
+});
+
+const sagaCompensationsExecutedTotal = new client.Counter({
+  name: 'saga_compensations_executed_total',
+  help: 'Total de transacoes compensatorias executadas',
+  labelNames: ['outcome'],
+});
+
+// Inicializar labels para aparecerem no /metrics desde o arranque
+sagaCompensationsExecutedTotal.inc({ outcome: 'success' }, 0);
+sagaCompensationsExecutedTotal.inc({ outcome: 'failed' }, 0);
+
 // ============================================================================
-// CONFIGURAÇÃO DO CIRCUIT BREAKER & RETRY COM JITTER
+// CONFIGURAÇÃO DO CIRCUIT BREAKER & RETRY COM JITTER (PAYMENT)
 // ============================================================================
 const CB_STATE = {
   CLOSED: 0,
@@ -60,11 +90,11 @@ const CB_STATE = {
 };
 
 const cbConfig = {
-  failureThreshold: parseInt(process.env.CB_FAILURE_THRESHOLD || '5', 10), // Falhas para abrir
-  resetTimeoutMs: parseInt(process.env.CB_RESET_TIMEOUT_MS || '10000', 10), // Tempo em OPEN antes de testar HALF-OPEN (10s)
-  requestTimeoutMs: parseInt(process.env.PAYMENT_TIMEOUT_MS || '2000', 10), // Timeout por tentativa (2s)
-  maxRetries: parseInt(process.env.PAYMENT_MAX_RETRIES || '2', 10), // Retries antes de contabilizar falha no CB
-  baseDelayMs: parseInt(process.env.PAYMENT_RETRY_BASE_MS || '100', 10), // Base para backoff + jitter
+  failureThreshold: parseInt(process.env.CB_FAILURE_THRESHOLD || '5', 10),
+  resetTimeoutMs: parseInt(process.env.CB_RESET_TIMEOUT_MS || '10000', 10),
+  requestTimeoutMs: parseInt(process.env.PAYMENT_TIMEOUT_MS || '2000', 10),
+  maxRetries: parseInt(process.env.PAYMENT_MAX_RETRIES || '2', 10),
+  baseDelayMs: parseInt(process.env.PAYMENT_RETRY_BASE_MS || '100', 10),
 };
 
 let cbState = CB_STATE.CLOSED;
@@ -89,14 +119,12 @@ function createCircuitOpenError() {
   return err;
 }
 
-// Função auxiliar para aguardar com Exponential Backoff + Full Jitter
 function sleepWithJitter(attempt) {
   const expBackoff = cbConfig.baseDelayMs * Math.pow(2, attempt);
   const jitter = Math.floor(Math.random() * expBackoff);
   return new Promise((resolve) => setTimeout(resolve, jitter));
 }
 
-// Executa uma chamada HTTP individual ao Payment com Timeout
 async function singlePaymentRequest(payload) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), cbConfig.requestTimeoutMs);
@@ -131,15 +159,12 @@ async function singlePaymentRequest(payload) {
   }
 }
 
-// Executa a chamada protegida por Circuit Breaker + Retry com Jitter
 async function processPaymentWithResilience(payload) {
-  // 1. Verificar se o circuito está OPEN
   if (cbState === CB_STATE.OPEN) {
     if (Date.now() >= nextAttemptTime) {
       setCircuitState(CB_STATE.HALF_OPEN);
       halfOpenProbeInFlight = false;
     } else {
-      // Fail-fast: não faz pedidos ao Payment nem retries
       throw createCircuitOpenError();
     }
   }
@@ -197,6 +222,73 @@ async function processPaymentWithResilience(payload) {
 }
 
 // ============================================================================
+// PASSOS DA SAGA: INVENTORY (RESERVE & RELEASE COMPENSATÓRIO)
+// ============================================================================
+const INVENTORY_TIMEOUT_MS = parseInt(process.env.INVENTORY_TIMEOUT_MS || '3000', 10);
+
+async function reserveInventory({ event_id, quantity, order_id }) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), INVENTORY_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(`${INVENTORY_URL}/inventory/reserve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_id, quantity, order_id }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const err = new Error(data.error || `Inventory reserve failed (${response.status})`);
+      err.status = response.status;
+      throw err;
+    }
+    return data;
+  } catch (err) {
+    clearTimeout(timeoutId);
+    throw err;
+  }
+}
+
+async function releaseInventoryCompensation({ event_id, quantity, order_id }) {
+  const maxCompensationAttempts = 3;
+
+  for (let attempt = 0; attempt < maxCompensationAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), INVENTORY_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(`${INVENTORY_URL}/inventory/release`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event_id, quantity, order_id }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (response.ok) {
+        sagaCompensationsExecutedTotal.inc({ outcome: 'success' });
+        console.log(`[Saga] Compensação concluída para order_id=${order_id}`);
+        return true;
+      }
+    } catch (err) {
+      clearTimeout(timeoutId);
+      console.error(`[Saga] Tentativa ${attempt + 1} de compensação falhou para order_id=${order_id}:`, err.message);
+    }
+
+    if (attempt < maxCompensationAttempts - 1) {
+      await sleepWithJitter(attempt);
+    }
+  }
+
+  sagaCompensationsExecutedTotal.inc({ outcome: 'failed' });
+  console.error(`[Saga] CRÍTICO: Falha definitiva na compensação para order_id=${order_id}`);
+  return false;
+}
+
+// ============================================================================
 // BASE DE DADOS EM MEMÓRIA E RABBITMQ
 // ============================================================================
 const ordersDb = new Map();
@@ -219,7 +311,7 @@ async function connectRabbitMQ() {
 connectRabbitMQ();
 
 // ============================================================================
-// ENDPOINTS HTTP
+// ENDPOINTS HTTP (ORQUESTRADOR DA SAGA)
 // ============================================================================
 app.post('/orders', async (req, res) => {
   const { customer_id, event_id, total_amount, quantity, email } = req.body;
@@ -241,16 +333,30 @@ app.post('/orders', async (req, res) => {
   };
 
   ordersDb.set(orderId, order);
+  sagaTransactionsInitiatedTotal.inc();
+
+  let inventoryReserved = false;
 
   try {
+    // PASSO 1: Reservar stock no Inventory
+    await reserveInventory({
+      event_id: order.event_id,
+      quantity: order.quantity,
+      order_id: order.id,
+    });
+    inventoryReserved = true;
+
+    // PASSO 2: Processar pagamento (com Circuit Breaker + Retry com Jitter)
     await processPaymentWithResilience({
       order_id: order.id,
       amount: order.total_amount,
     });
 
+    // PASSO 3: Confirmar encomenda e publicar OrderCreated
     order.status = 'CONFIRMED';
     ordersDb.set(orderId, order);
     ordersInitiatedTotal.inc({ status: 'CONFIRMED' });
+    sagaTransactionsSuccessTotal.inc();
 
     const messagePayload = {
       event: 'OrderCreated',
@@ -276,18 +382,39 @@ app.post('/orders', async (req, res) => {
       order,
     });
   } catch (error) {
+    // Se o stock já tinha sido reservado e o Payment falhou -> COMPENSAR
+    if (inventoryReserved) {
+      await releaseInventoryCompensation({
+        event_id: order.event_id,
+        quantity: order.quantity,
+        order_id: order.id,
+      });
+    }
+
     order.status = 'FAILED';
     ordersDb.set(orderId, order);
     ordersInitiatedTotal.inc({ status: 'FAILED' });
+    sagaTransactionsAbortedTotal.inc();
 
+    // Falha logo no Passo 1 (Inventory sem stock)
+    if (!inventoryReserved) {
+      const statusCode = error.status === 404 || error.status === 400 || error.status === 409 ? error.status : 409;
+      return res.status(statusCode).json({
+        error: error.message || 'Stock insuficiente para o evento.',
+        order,
+      });
+    }
+
+    // Falha no Passo 2 por Circuit Breaker OPEN (compensação já executada)
     if (error.isCircuitOpen) {
       return res.status(503).json({
         error: 'Payment system unavailable, try again later',
       });
     }
 
+    // Falha pontual no Passo 2 (compensação já executada)
     return res.status(502).json({
-      error: 'Falha ao processar pagamento.',
+      error: 'Falha ao processar pagamento. Reserva de bilhetes revertida.',
       order,
     });
   }
