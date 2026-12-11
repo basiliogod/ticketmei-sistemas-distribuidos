@@ -5,5 +5,5 @@ RUN npm install --only=production
 COPY . .
 RUN chown -R node:node /usr/src/app
 USER node
-EXPOSE 8005
+EXPOSE 8005 9005
 CMD ["npm", "start"]

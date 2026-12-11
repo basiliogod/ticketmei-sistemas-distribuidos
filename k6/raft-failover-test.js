@@ -45,6 +45,12 @@ export function setup() {
     'Stock inicial configurado no Inventory': (r) => r.status === 200 || r.status === 201,
   });
 
+  const resRaft = http.get(`${INVENTORY_URL}/raft/status`, { timeout: '5s' });
+  if (resRaft.status === 200) {
+    const st = JSON.parse(resRaft.body);
+    console.log(`[Raft] Nó contactado: ${st.nodeId} (${st.role}) | Líder atual: ${st.leaderId} | Term: ${st.currentTerm}`);
+  }
+
   console.log(
     `Evento ${EVENT_ID} inicializado com ${INITIAL_TICKETS} bilhetes. Duração do teste: ${DURATION}.`
   );
@@ -110,5 +116,13 @@ export function teardown(data) {
     });
   } else {
     console.warn(`Falha ao consultar stock final: HTTP ${resInv.status}`);
+  }
+
+  const resRaft = http.get(`${INVENTORY_URL}/raft/status`, { timeout: '5s' });
+  if (resRaft.status === 200) {
+    const st = JSON.parse(resRaft.body);
+    console.log(
+      `[Raft pós-failover] Líder=${st.leaderId} | Term=${st.currentTerm} | commitIndex=${st.commitIndex} | lastApplied=${st.lastApplied}`
+    );
   }
 }

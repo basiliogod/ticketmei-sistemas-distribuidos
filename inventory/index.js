@@ -13,14 +13,19 @@
 
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
 const express = require('express');
 const client = require('prom-client');
+const { RaftNode } = require('./raft');
 
 client.collectDefaultMetrics();
 
 const app = express();
 
 const PORT = process.env.PORT || 8005;
+const RAFT_PORT = process.env.RAFT_PORT || 9005;
+const NODE_ID = process.env.NODE_ID || 'inventory-0';
+const RAFT_PEERS = process.env.RAFT_PEERS || '';
 
 // =============================================================================
 // DATA (inventory_db) - kept in memory, like the other services [D13]
@@ -77,6 +82,28 @@ const inventoryTotalTickets = new client.Gauge({
   name: 'inventory_total_tickets',
   help: 'Total tickets to sell per event',
   labelNames: ['event_id'],
+});
+
+// Raft consensus metrics (Phase 3)
+const raftIsLeader = new client.Gauge({
+  name: 'raft_is_leader',
+  help: 'Role of this node in the Raft cluster (1=Leader, 0=Follower)',
+});
+
+const raftCurrentTerm = new client.Gauge({
+  name: 'raft_current_term',
+  help: 'Current Raft election term',
+});
+
+const raftCommitIndex = new client.Gauge({
+  name: 'raft_commit_index',
+  help: 'Last log index committed by Raft',
+});
+
+const raftReplicationLatencySeconds = new client.Histogram({
+  name: 'raft_replication_latency_seconds',
+  help: 'Time to replicate and commit a log entry from leader to majority of followers',
+  buckets: [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1],
 });
 
 for (const result of ['reserved', 'out_of_stock', 'event_not_found', 'invalid']) {
@@ -176,8 +203,215 @@ function parseReservationBody(body) {
   const eventId = parseEventId(event_id);
   if (eventId === null) return { error: EVENT_ID_ERROR };
   if (!isPositiveInt(quantity)) return { error: 'quantity must be a positive integer.' };
-  if (!isPositiveInt(order_id)) return { error: 'order_id must be a positive integer.' };
+  const validOrderId =
+    isPositiveInt(order_id) || (typeof order_id === 'string' && order_id.trim().length > 0);
+  if (!validOrderId) return { error: 'order_id must be a positive integer or non-empty string.' };
   return { event_id: eventId, quantity, order_id };
+}
+
+// =============================================================================
+// RAFT STATE MACHINE & CONSENSUS
+// =============================================================================
+
+// Aplica um comando de reserva de tickets que altera o estado do inventário.
+function applyReserveCommand({ event_id, quantity, order_id, timestamp }) {
+  const event = inventoryDb.get(event_id);
+  if (!event) {
+    inventoryReservationsTotal.inc({ result: 'event_not_found' });
+    return { status: 404, body: { error: `Event ${event_id} does not exist in the inventory.` } };
+  }
+
+  if (event.available_tickets < quantity) {
+    inventoryReservationsTotal.inc({ result: 'out_of_stock' });
+    return {
+      status: 409,
+      body: {
+        error: `Not enough stock for event ${event_id}: requested ${quantity}, available ${event.available_tickets}.`,
+        available_tickets: event.available_tickets,
+      },
+    };
+  }
+
+  event.available_tickets -= quantity;
+
+  const replaced = reservationsDb.get(order_id);
+  const reservation = {
+    order_id,
+    event_id,
+    quantity,
+    status: RESERVATION_STATUS.RESERVED,
+    reserved_at: timestamp,
+    released_at: null,
+  };
+  reservationsDb.set(order_id, reservation);
+  updateStockGauges(event);
+  inventoryReservationsTotal.inc({ result: 'reserved' });
+
+  return {
+    status: 201,
+    body: {
+      message: 'Tickets reserved.',
+      reservation,
+      stock: event,
+      replaced_previous_reservation: Boolean(replaced),
+    },
+  };
+}
+
+// Aplica um comando de liberação de tickets que altera o estado do inventário.
+function applyReleaseCommand({ event_id, quantity, order_id, timestamp }) {
+  const reservation = reservationsDb.get(order_id);
+  if (!reservation) {
+    inventoryReleasesTotal.inc({ result: 'not_found' });
+    return { status: 404, body: { error: `No reservation found for order_id ${order_id}.` } };
+  }
+
+  if (reservation.event_id !== event_id || reservation.quantity !== quantity) {
+    inventoryReleasesTotal.inc({ result: 'conflict' });
+    return {
+      status: 409,
+      body: {
+        error: 'event_id/quantity do not match the reservation of this order.',
+        reservation,
+      },
+    };
+  }
+
+  if (reservation.status === RESERVATION_STATUS.RELEASED) {
+    inventoryReleasesTotal.inc({ result: 'already_released' });
+    return { status: 200, body: { message: 'Reservation was already released.', reservation } };
+  }
+
+  const event = inventoryDb.get(event_id);
+  event.available_tickets += quantity;
+  reservation.status = RESERVATION_STATUS.RELEASED;
+  reservation.released_at = timestamp;
+  updateStockGauges(event);
+  inventoryReleasesTotal.inc({ result: 'released' });
+
+  return { status: 200, body: { message: 'Tickets returned to stock.', reservation, stock: event } };
+}
+
+// Aplica um comando de configuração de stock que altera o estado do inventário.
+function applySetStockCommand({ event_id, total_tickets, available_tickets }) {
+  const existed = inventoryDb.has(event_id);
+  const event = { event_id, total_tickets, available_tickets };
+  inventoryDb.set(event_id, event);
+
+  let discardedReservations = 0;
+  if (existed) {
+    for (const [orderId, reservation] of reservationsDb) {
+      if (reservation.event_id === event_id) {
+        reservationsDb.delete(orderId);
+        discardedReservations++;
+      }
+    }
+  }
+
+  updateStockGauges(event);
+  return {
+    status: existed ? 200 : 201,
+    body: {
+      message: existed ? 'Stock replaced.' : 'Stock created.',
+      stock: event,
+      discarded_reservations: discardedReservations,
+    },
+  };
+}
+
+// Aplica um comando de máquina de estados que altera o estado do inventário.
+function applyStateMachineCommand(command) {
+  switch (command.type) {
+    case 'RESERVE':
+      return applyReserveCommand(command);
+    case 'RELEASE':
+      return applyReleaseCommand(command);
+    case 'SET_STOCK':
+      return applySetStockCommand(command);
+    default:
+      return { status: 500, body: { error: `Unknown Raft command type: ${command.type}` } };
+  }
+}
+
+const raft = new RaftNode({
+  nodeId: NODE_ID,
+  raftPort: RAFT_PORT,
+  httpPort: PORT,
+  peersRaw: RAFT_PEERS,
+  applyCommand: applyStateMachineCommand,
+  metrics: {
+    raftIsLeader,
+    raftCurrentTerm,
+    raftCommitIndex,
+    raftReplicationLatencySeconds,
+  },
+});
+
+function forwardToLeader(target, req, res) {
+  const payload = JSON.stringify(req.body || {});
+  const proxyReq = http.request(
+    {
+      hostname: target.host,
+      port: target.port,
+      path: req.originalUrl,
+      method: req.method,
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload),
+      },
+      timeout: 4000,
+    },
+    (proxyRes) => {
+      let raw = '';
+      proxyRes.on('data', (chunk) => {
+        raw += chunk;
+      });
+      proxyRes.on('end', () => {
+        res.status(proxyRes.statusCode || 502);
+        res.set('Content-Type', proxyRes.headers['content-type'] || 'application/json');
+        res.send(raw);
+      });
+    }
+  );
+
+  proxyReq.on('timeout', () => {
+    proxyReq.destroy();
+    if (!res.headersSent) {
+      res.status(503).json({ error: 'Raft leader proxy timeout during failover.' });
+    }
+  });
+  proxyReq.on('error', () => {
+    if (!res.headersSent) {
+      res.status(503).json({ error: 'Raft leader unreachable during failover.' });
+    }
+  });
+  proxyReq.write(payload);
+  proxyReq.end();
+}
+
+async function executeReplicatedWrite(req, res, command) {
+  if (!raft.getStatus().isLeader) {
+    const target = raft.getLeaderHttpTarget();
+    if (!target) {
+      return res.status(503).json({ error: 'Raft leader election in progress, try again.' });
+    }
+    return forwardToLeader(target, req, res);
+  }
+
+  const outcome = await raft.propose(command);
+  if (outcome.notLeader) {
+    const target = raft.getLeaderHttpTarget();
+    if (!target) {
+      return res.status(503).json({ error: 'Raft leader election in progress, try again.' });
+    }
+    return forwardToLeader(target, req, res);
+  }
+
+  if (!outcome.committed) {
+    return res.status(503).json({ error: outcome.error || 'Raft replication failed during failover.' });
+  }
+
+  return res.status(outcome.result.status).json(outcome.result.body);
 }
 
 // =============================================================================
@@ -185,99 +419,42 @@ function parseReservationBody(body) {
 // =============================================================================
 
 // POST /inventory/reserve - reserve and decrement stock before the payment (RF3)
-//
-// The check and the decrement run synchronously, with no await between them.
-// Node.js runs one handler at a time, so two concurrent reservations can never
-// both see the same last ticket: no overbooking [D4].
-app.post('/inventory/reserve', (req, res) => {
+app.post('/inventory/reserve', async (req, res) => {
   const { error, event_id, quantity, order_id } = parseReservationBody(req.body);
   if (error) {
     inventoryReservationsTotal.inc({ result: 'invalid' });
     return res.status(400).json({ error });
   }
 
-  const event = inventoryDb.get(event_id);
-  if (!event) {
-    inventoryReservationsTotal.inc({ result: 'event_not_found' });
-    return res.status(404).json({ error: `Event ${event_id} does not exist in the inventory.` });
-  }
-
-  if (event.available_tickets < quantity) {
-    inventoryReservationsTotal.inc({ result: 'out_of_stock' });
-    return res.status(409).json({
-      error: `Not enough stock for event ${event_id}: requested ${quantity}, available ${event.available_tickets}.`,
-      available_tickets: event.available_tickets,
-    });
-  }
-
-  event.available_tickets -= quantity;
-
-  // Every reserve takes stock. A reused order_id replaces the previous record:
-  // Order numbers orders from 1 in memory, so ids repeat after it restarts [D5].
-  const replaced = reservationsDb.get(order_id);
-  if (replaced) {
-    console.warn(`Inventory: order_id ${order_id} reused; previous ${replaced.status} reservation replaced.`);
-  }
-
-  const reservation = {
-    order_id,
+  return executeReplicatedWrite(req, res, {
+    type: 'RESERVE',
     event_id,
     quantity,
-    status: RESERVATION_STATUS.RESERVED,
-    reserved_at: new Date().toISOString(),
-    released_at: null,
-  };
-  reservationsDb.set(order_id, reservation);
-  updateStockGauges(event);
-  inventoryReservationsTotal.inc({ result: 'reserved' });
-
-  return res.status(201).json({
-    message: 'Tickets reserved.',
-    reservation,
-    stock: event,
-    replaced_previous_reservation: Boolean(replaced),
+    order_id,
+    timestamp: new Date().toISOString(),
   });
 });
 
 // POST /inventory/release - compensation: return the reserved tickets (RF5)
-//
-// Only returns tickets that were actually reserved for that order_id, and only
-// once. Order retries the release up to 3 times, so a retry after a lost
-// response must not add the tickets back twice [D6].
-app.post('/inventory/release', (req, res) => {
+app.post('/inventory/release', async (req, res) => {
   const { error, event_id, quantity, order_id } = parseReservationBody(req.body);
   if (error) {
     inventoryReleasesTotal.inc({ result: 'invalid' });
     return res.status(400).json({ error });
   }
 
-  const reservation = reservationsDb.get(order_id);
-  if (!reservation) {
-    inventoryReleasesTotal.inc({ result: 'not_found' });
-    return res.status(404).json({ error: `No reservation found for order_id ${order_id}.` });
-  }
+  return executeReplicatedWrite(req, res, {
+    type: 'RELEASE',
+    event_id,
+    quantity,
+    order_id,
+    timestamp: new Date().toISOString(),
+  });
+});
 
-  if (reservation.event_id !== event_id || reservation.quantity !== quantity) {
-    inventoryReleasesTotal.inc({ result: 'conflict' });
-    return res.status(409).json({
-      error: 'event_id/quantity do not match the reservation of this order.',
-      reservation,
-    });
-  }
-
-  if (reservation.status === RESERVATION_STATUS.RELEASED) {
-    inventoryReleasesTotal.inc({ result: 'already_released' });
-    return res.status(200).json({ message: 'Reservation was already released.', reservation });
-  }
-
-  const event = inventoryDb.get(event_id);
-  event.available_tickets += quantity;
-  reservation.status = RESERVATION_STATUS.RELEASED;
-  reservation.released_at = new Date().toISOString();
-  updateStockGauges(event);
-  inventoryReleasesTotal.inc({ result: 'released' });
-
-  return res.status(200).json({ message: 'Tickets returned to stock.', reservation, stock: event });
+// GET /raft/status - inspect Raft node role, term, and commitIndex
+app.get('/raft/status', (req, res) => {
+  return res.json(raft.getStatus());
 });
 
 // GET /inventory/:event_id - current stock of an event
@@ -294,7 +471,7 @@ app.get('/inventory/:event_id', (req, res) => {
 });
 
 // POST /inventory/stock - create or replace an event's stock [D7]
-app.post('/inventory/stock', (req, res) => {
+app.post('/inventory/stock', async (req, res) => {
   const { total_tickets, available_tickets } = req.body || {};
   const event_id = parseEventId((req.body || {}).event_id);
 
@@ -311,26 +488,11 @@ app.post('/inventory/stock', (req, res) => {
     return res.status(400).json({ error: 'available_tickets cannot be greater than total_tickets.' });
   }
 
-  const existed = inventoryDb.has(event_id);
-  const event = { event_id, total_tickets, available_tickets };
-  inventoryDb.set(event_id, event);
-
-  // Reservations of the replaced stock no longer apply to the new values [D8].
-  let discardedReservations = 0;
-  if (existed) {
-    for (const [orderId, reservation] of reservationsDb) {
-      if (reservation.event_id === event_id) {
-        reservationsDb.delete(orderId);
-        discardedReservations++;
-      }
-    }
-  }
-
-  updateStockGauges(event);
-  return res.status(existed ? 200 : 201).json({
-    message: existed ? 'Stock replaced.' : 'Stock created.',
-    stock: event,
-    discarded_reservations: discardedReservations,
+  return executeReplicatedWrite(req, res, {
+    type: 'SET_STOCK',
+    event_id,
+    total_tickets,
+    available_tickets,
   });
 });
 
@@ -349,5 +511,6 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Inventory Service running on port ${PORT}`);
+  console.log(`Inventory Service (${NODE_ID}) running on port ${PORT}`);
+  raft.start();
 });
