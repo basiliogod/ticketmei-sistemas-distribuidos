@@ -294,18 +294,54 @@ async function releaseInventoryCompensation({ event_id, quantity, order_id }) {
 const ordersDb = new Map();
 let currentOrderId = 1;
 let rabbitChannel = null;
+let rabbitConnection = null;
+let rabbitReconnectTimer = null;
+
+function scheduleRabbitReconnect() {
+  if (rabbitReconnectTimer) return;
+  rabbitReconnectTimer = setTimeout(() => {
+    rabbitReconnectTimer = null;
+    connectRabbitMQ();
+  }, 3000);
+}
 
 async function connectRabbitMQ() {
   try {
     const connection = await amqp.connect(RABBITMQ_URL);
-    rabbitChannel = await connection.createChannel();
-    await rabbitChannel.assertExchange(EXCHANGE_NAME, 'fanout', { durable: true });
-    await rabbitChannel.assertQueue(QUEUE_NAME, { durable: true });
-    await rabbitChannel.bindQueue(QUEUE_NAME, EXCHANGE_NAME, '');
+    rabbitConnection = connection;
+
+    connection.on('error', (err) => {
+      console.error('Order: Erro na conexão RabbitMQ:', err.message);
+    });
+    connection.on('close', () => {
+      console.warn('Order: Conexão RabbitMQ fechada. A agendar reconexão...');
+      if (rabbitConnection === connection) {
+        rabbitConnection = null;
+        rabbitChannel = null;
+        scheduleRabbitReconnect();
+      }
+    });
+
+    const channel = await connection.createChannel();
+    channel.on('error', (err) => {
+      console.error('Order: Erro no canal RabbitMQ:', err.message);
+    });
+    channel.on('close', () => {
+      console.warn('Order: Canal RabbitMQ fechado.');
+      if (rabbitChannel === channel) {
+        rabbitChannel = null;
+      }
+    });
+
+    await channel.assertExchange(EXCHANGE_NAME, 'fanout', { durable: true });
+    await channel.assertQueue(QUEUE_NAME, { durable: true });
+    await channel.bindQueue(QUEUE_NAME, EXCHANGE_NAME, '');
+    rabbitChannel = channel;
     console.log('Order: Conectado ao RabbitMQ (orders.exchange)');
   } catch (err) {
     console.error('Order: Erro a conectar ao RabbitMQ, tentando em 3s...', err.message);
-    setTimeout(connectRabbitMQ, 3000);
+    rabbitChannel = null;
+    scheduleRabbitReconnect();
   }
 }
 connectRabbitMQ();
@@ -367,12 +403,16 @@ app.post('/orders', async (req, res) => {
     };
 
     if (rabbitChannel) {
-      rabbitChannel.publish(
-        EXCHANGE_NAME,
-        '',
-        Buffer.from(JSON.stringify(messagePayload)),
-        { persistent: true }
-      );
+      try {
+        rabbitChannel.publish(
+          EXCHANGE_NAME,
+          '',
+          Buffer.from(JSON.stringify(messagePayload)),
+          { persistent: true }
+        );
+      } catch (mqErr) {
+        console.error('Order: Falha ao publicar OrderCreated no RabbitMQ:', mqErr.message);
+      }
     } else {
       console.warn('Order: Canal RabbitMQ indisponivel no momento.');
     }
