@@ -54,10 +54,6 @@ export function setup() {
   console.log(
     `Evento ${EVENT_ID} inicializado com ${INITIAL_TICKETS} bilhetes. Duração do teste: ${DURATION}.`
   );
-  console.log(
-    `A meio do teste (~${Math.floor(parseInt(DURATION, 10) / 2)}s), identifica o pod líder (raft_is_leader == 1) e executa:`
-  );
-  console.log(`  kubectl delete pod <inventory-lider> -n <namespace>`);
 
   return { eventId: EVENT_ID, initialTickets: INITIAL_TICKETS };
 }
