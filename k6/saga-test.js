@@ -93,6 +93,7 @@ export default function (data) {
  // Tentar enviar a encomenda (POST /orders) com até 5 tentativas em caso de falha de rede
   let res = http.post(`${BASE_URL}/orders`, payload, params);
   for (let attempt = 0; attempt < 5 && res.status === 0; attempt++) {
+    sleep(0.2)
     res = http.post(`${BASE_URL}/orders`, payload, params);
   }
 
