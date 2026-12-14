@@ -17,7 +17,9 @@ const http = require('http');
 const express = require('express');
 const client = require('prom-client');
 const os = require('os');
-register.setDefaultLabels({
+const client = require('prom-client');
+const os = require('os');
+client.register.setDefaultLabels({
   pod: process.env.HOSTNAME || os.hostname(),
 });
 
