@@ -41,8 +41,16 @@ spec:
             secretKeyRef:
               name: grupo09-user-user-credentials
               key: password
-        - name: RABBITMQ_URL
-          value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq.rabbitmq-system.svc.cluster.local:5672/%2Fgrupo09
+        - name: RABBITMQ_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: service-env
+              key: RABBITMQ_HOST
+        - name: RABBITMQ_VHOST
+          valueFrom:
+            configMapKeyRef:
+              name: service-env
+              key: RABBITMQ_VHOST
         resources:
           requests:
             cpu: 15m
