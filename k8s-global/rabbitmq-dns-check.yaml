@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: rabbitmq-dns-check
+  name: rabbitmq-dns-lookup-check
   namespace: grupo09
 spec:
   backoffLimit: 0
@@ -37,40 +37,40 @@ spec:
           const fs = require('node:fs');
           const net = require('node:net');
 
+          console.log(`Node ${process.version} ${process.arch}`);
+          console.log(fs.readFileSync('/etc/resolv.conf', 'utf8').trim());
+          const hostname = 'rabbitmq.rabbitmq-system.svc.cluster.local';
           const resolver = new dns.promises.Resolver({ timeout: 2000, tries: 1 });
-          const configuration = fs.readFileSync('/etc/resolv.conf', 'utf8').trim();
-          console.log(configuration);
-          const suffix = configuration.match(/^search .*?\bsvc\.([^\s]+)/m)?.[1];
-          const documented = 'rabbitmq.rabbitmq-system.svc.cluster.local.';
-          const previous = 'rabbitmq-cluster.rabbitmq-system.svc.cluster.local.';
-          const brokerNames = new Set([documented, previous]);
-          if (suffix) {
-            brokerNames.add(`rabbitmq.rabbitmq-system.svc.${suffix}.`);
-            brokerNames.add(`rabbitmq-cluster.rabbitmq-system.svc.${suffix}.`);
-          }
 
-          async function check(host) {
-            let addresses;
+          async function lookup(host, family) {
             try {
-              addresses = await resolver.resolve4(host);
-              console.log(`DNS ${host} -> ${addresses.join(', ')}`);
+              const result = await dns.promises.lookup(host, { family, all: true });
+              console.log(`LOOKUP ${host} family=${family} -> ${result.map(entry => entry.address).join(', ')}`);
             } catch (error) {
-              console.log(`DNS ${host} -> ${error.code}`);
-              return;
-            }
-            if (!brokerNames.has(host)) return;
-            for (const address of addresses) {
-              const result = await new Promise(resolve => {
-                const connection = net.createConnection({ host: address, port: 5672, timeout: 2500 });
-                const finish = status => { connection.destroy(); resolve(status); };
-                connection.once('connect', () => finish('ok'));
-                connection.once('timeout', () => finish('timeout'));
-                connection.once('error', error => finish(error.code));
-              });
-              console.log(`TCP ${host} ${address}:5672 -> ${result}`);
+              console.log(`LOOKUP ${host} family=${family} -> ${error.code}`);
             }
           }
 
-          const names = new Set(['kubernetes.default.svc.cluster.local.', 'catalog.grupo09.svc.cluster.local.', ...brokerNames]);
-          if (suffix) names.add(`kubernetes.default.svc.${suffix}.`);
-          Promise.all([...names].map(check)).catch(error => { console.error(error.message); process.exitCode = 1; });
+          async function resolve(host, family) {
+            try {
+              const result = await resolver.resolve(host, family);
+              console.log(`RESOLVE ${host} ${family} -> ${result.join(', ')}`);
+            } catch (error) {
+              console.log(`RESOLVE ${host} ${family} -> ${error.code}`);
+            }
+          }
+
+          function connect(host, family) {
+            return new Promise(resolve => {
+              const connection = net.createConnection({ host, family, port: 5672, timeout: 6500 });
+              const finish = status => { connection.destroy(); console.log(`TCP ${host} family=${family} -> ${status}`); resolve(); };
+              connection.once('connect', () => finish('ok'));
+              connection.once('timeout', () => finish('timeout'));
+              connection.once('error', error => finish(error.code));
+            });
+          }
+
+          const hosts = [hostname, `${hostname}.`, 'rabbitmq.rabbitmq-system'];
+          const checks = hosts.flatMap(host => [lookup(host, 0), lookup(host, 4), connect(host, 0), connect(host, 4)]);
+          checks.push(lookup('catalog', 0), resolve(`${hostname}.`, 'A'), resolve(`${hostname}.`, 'AAAA'));
+          Promise.all(checks).catch(error => { console.error(error.message); process.exitCode = 1; });
