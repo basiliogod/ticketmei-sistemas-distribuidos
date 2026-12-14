@@ -16,6 +16,11 @@ const path = require('path');
 const http = require('http');
 const express = require('express');
 const client = require('prom-client');
+const os = require('os');
+register.setDefaultLabels({
+  pod: process.env.HOSTNAME || os.hostname(),
+});
+
 const { RaftNode } = require('./raft');
 
 client.collectDefaultMetrics();

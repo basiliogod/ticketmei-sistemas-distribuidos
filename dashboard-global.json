@@ -223,7 +223,7 @@
           "expr": "process_resident_memory_bytes{namespace=\"grupo09\", job=~\"api-gateway|catalog|order|notification|payment|inventory\"}",
           "format": "time_series",
           "instant": false,
-          "legendFormat": "{{job}}",
+          "legendFormat": "{{job}} {{pod}}",
           "range": true,
           "refId": "A"
         }

@@ -223,7 +223,7 @@
           "expr": "process_resident_memory_bytes{job=~\"api-gateway|catalog|order|notification|payment|inventory\"}",
           "format": "time_series",
           "instant": false,
-          "legendFormat": "{{job}}",
+          "legendFormat": "{{job}} {{pod}}",
           "range": true,
           "refId": "A"
         }
@@ -2284,7 +2284,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "expr": "raft_is_leader",
-          "legendFormat": "{{instance}}",
+          "legendFormat": "{{pod}}",
           "refId": "A"
         }
       ],
@@ -2321,7 +2321,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "expr": "raft_current_term",
-          "legendFormat": "{{instance}}",
+          "legendFormat": "{{pod}}",
           "refId": "A"
         }
       ],
@@ -2356,7 +2356,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "expr": "raft_commit_index",
-          "legendFormat": "{{instance}}",
+          "legendFormat": "{{pod}}",
           "refId": "A"
         }
       ],
