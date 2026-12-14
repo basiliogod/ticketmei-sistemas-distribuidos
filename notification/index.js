@@ -224,6 +224,60 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let shuttingDown = false;
 let currentConnection = null;
 let currentChannel = null;
+let queueDepthCheck = null;
+
+async function getReadyMessageCount(connection) {
+  let channel;
+  try {
+    channel = await connection.createChannel();
+    // RabbitMQ can close this channel if the queue is unavailable.
+    channel.on("error", () => {});
+    const { messageCount } = await channel.checkQueue(QUEUE_NAME);
+    return messageCount;
+  } catch {
+    return undefined;
+  } finally {
+    if (channel) await channel.close().catch(() => {});
+  }
+}
+
+new client.Gauge({
+  name: "notification_queue_messages_ready",
+  help: "Number of messages ready for delivery in the notification queue.",
+  labelNames: ["queue"],
+  registers: [register],
+  async collect() {
+    const connection = currentConnection;
+    if (!connection) {
+      this.reset();
+      return;
+    }
+
+    if (queueDepthCheck?.connection !== connection) {
+      const check = { connection, result: getReadyMessageCount(connection) };
+      queueDepthCheck = check;
+      void check.result.then(() => {
+        if (queueDepthCheck === check) queueDepthCheck = null;
+      });
+    }
+
+    let timeout;
+    const deadline = new Promise((resolve) => {
+      timeout = setTimeout(resolve, 2000);
+    });
+    try {
+      const count = await Promise.race([queueDepthCheck.result, deadline]);
+      if (currentConnection !== connection) return;
+      if (count === undefined) {
+        this.reset();
+      } else {
+        this.set({ queue: QUEUE_NAME }, count);
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  },
+});
 
 async function startWorker() {
   while (!shuttingDown) {
