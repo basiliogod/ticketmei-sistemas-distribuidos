@@ -49,8 +49,6 @@ spec:
             secretKeyRef:
               name: grupo09-user-user-credentials
               key: password
-        - name: RABBITMQ_URL
-          value: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq.rabbitmq-system.svc.cluster.local:5672/%2Fgrupo09"
         - name: INVENTORY_URL
           valueFrom:
             configMapKeyRef:
