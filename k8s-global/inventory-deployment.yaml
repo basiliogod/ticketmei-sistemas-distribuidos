@@ -61,7 +61,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: inventory
-          image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/inventory:d398b0fac57662507b563b9a020c636040027b87
+          image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/inventory:7d746b4e108ac9ee05bfad10cad7134fe1e08b7f
           imagePullPolicy: Always
           securityContext:
             allowPrivilegeEscalation: false
