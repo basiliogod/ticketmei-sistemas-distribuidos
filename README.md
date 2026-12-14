@@ -190,6 +190,7 @@ Validates declarative Kubernetes orchestration, ArgoCD continuous sync, and Redi
 
    ```
    kubectl get pods -n ticketmei
+   kubectl get svc -n ticketmei
    kubectl get applications -n argocd
    ```
 
@@ -197,6 +198,7 @@ Validates declarative Kubernetes orchestration, ArgoCD continuous sync, and Redi
 
    ```
    kubectl port-forward svc/api-gateway 8000:8000 -n ticketmei &
+   kubectl port-forward svc/rabbitmq 15672:15672 -n ticketmei &
    for i in {1..15}; do
      curl -s -o /dev/null -w "Request $i: HTTP %{http_code}\n" \
        -X POST http://localhost:8000/orders \
@@ -324,6 +326,7 @@ Validates leader election, follower-to-leader write forwarding, log replication 
 3. **ArgoCD** automatically reconciles both clusters (`Synced` / `Healthy`) without manual `kubectl apply`:
 
    ```
+   kubectl port-forward svc/argocd-server -n argocd 8085:443 &
    kubectl get applications -n argocd
    kubectl get pods -n ticketmei -w
    ```
