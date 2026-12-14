@@ -18,7 +18,7 @@ spec:
         runAsUser: 1000
       containers:
       - name: order
-        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/order:c08a7363f70906fbe4bc54baa29d313e5710b9f9
+        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/order:6c22fa9168265ad4337c6af113e4a19c35b51f9c
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
