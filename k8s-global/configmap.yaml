@@ -16,5 +16,5 @@ data:
   REDIS_URL: "redis://redis:6379"
   INVENTORY_URL: "http://inventory:8005"
   RABBITMQ_URL: "amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq-cluster.rabbitmq-system.svc.cluster.local:5672/%2Fgrupo09"
-RABBITMQ_HOST: "rabbitmq-cluster.rabbitmq-system.svc.cluster.local"
-RABBITMQ_VHOST: "/grupo09"
+  RABBITMQ_HOST: "rabbitmq-cluster.rabbitmq-system.svc.cluster.local"
+  RABBITMQ_VHOST: "/grupo09"
