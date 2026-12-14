@@ -322,7 +322,7 @@ async function shutdown(signal) {
 
   shuttingDown = true;
 
-  console.log(`Received ${signal}; shutting down...`);
+  console.log(`Received ${signal}; shutting   down...`);
 
   if (currentChannel) {
     try {

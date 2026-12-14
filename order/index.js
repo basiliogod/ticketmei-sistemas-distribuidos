@@ -477,5 +477,5 @@ app.get('/metrics', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Order Service a correr na porta ${PORT}`);
+  console.log(`Order Service a   correr na porta ${PORT}`);
 });
