@@ -13,6 +13,7 @@ spec:
       labels:
         app: order
     spec:
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

@@ -16,18 +16,17 @@ spec:
               kubernetes.io/metadata.name: monitoring
         - namespaceSelector: {}
   egress:
-    # Permitir resolução DNS no CoreDNS (kube-system)
     - to:
-        - namespaceSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
       ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
           port: 53
-    # Permitir comunicação interna entre todos os pods do grupo09 (Raft 9005, HTTP, Redis)
     - to:
         - podSelector: {}
-    # Permitir ligação ao RabbitMQ no namespace rabbitmq-system
     - to:
         - namespaceSelector:
             matchLabels:

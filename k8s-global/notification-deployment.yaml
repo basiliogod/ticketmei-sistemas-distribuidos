@@ -13,6 +13,7 @@ spec:
       labels:
         app: notification
     spec:
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
