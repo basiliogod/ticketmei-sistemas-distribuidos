@@ -18,22 +18,16 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: ingress-nginx
   egress:
-    # Resolução DNS interna (CoreDNS)
-    - to:
-        - namespaceSelector: {}
-      ports:
-        - protocol: UDP
-          port: 53
-        - protocol: TCP
-          port: 53
-    # Comunicação interna entre todos os pods do grupo09 (Raft 9005, HTTP, Redis)
-    - to:
-        - podSelector: {}
-    # Saída para o RabbitMQ no namespace rabbitmq-system
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: rabbitmq-system
-      ports:
-        - protocol: TCP
-          port: 5672
+  # Permitir resolução DNS para o CoreDNS em qualquer namespace
+  - ports:
+      - protocol: UDP
+        port: 53
+      - protocol: TCP
+        port: 53
+  # Permitir comunicação interna entre todos os pods do grupo09
+  - to:
+      - podSelector: {}
+  # Permitir saída para a porta AMQP 5672 em qualquer namespace (RabbitMQ)
+  - ports:
+      - protocol: TCP
+        port: 5672
