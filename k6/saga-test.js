@@ -87,7 +87,7 @@ export default function (data) {
 
   const params = {
     headers: { "Content-Type": "application/json" },
-    timeout: "15s",
+    timeout: "30s",
   };
 
  // Reenvia caso o túnel local (kubectl port-forward) recuse a ligação TCP no pico inicial
