@@ -15,24 +15,21 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
   egress:
-    # Permitir resolução DNS interna e externa (CoreDNS)
     - to:
-        - namespaceSelector: {}
-        - ipBlock:
-            cidr: 0.0.0.0/0
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
       ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
           port: 53
-    # Permitir comunicação interna entre todos os pods do grupo09 (Raft 9005, HTTP, Redis)
     - to:
         - podSelector: {}
-    # Permitir ligação AMQP (5672) ao RabbitMQ
     - to:
-        - namespaceSelector: {}
-        - ipBlock:
-            cidr: 0.0.0.0/0
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rabbitmq-system
       ports:
         - protocol: TCP
           port: 5672
