@@ -519,3 +519,6 @@ app.listen(PORT, () => {
   console.log(`Inventory Service (${NODE_ID}) running on port ${PORT}`);
   raft.start();
 });
+
+process.on('SIGTERM', () => process.exit(0));
+process.on('SIGINT', () => process.exit(0));
