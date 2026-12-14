@@ -14,20 +14,14 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
   egress:
-  # Permitir resolução DNS para o CoreDNS em qualquer namespace
-  - ports:
-      - protocol: UDP
-        port: 53
-      - protocol: TCP
-        port: 53
-  # Permitir comunicação interna entre todos os pods do grupo09
-  - to:
-      - podSelector: {}
-  # Permitir saída para a porta AMQP 5672 em qualquer namespace (RabbitMQ)
-  - ports:
-      - protocol: TCP
-        port: 5672
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector: {}
+    - ports:
+        - protocol: TCP
+          port: 5672
