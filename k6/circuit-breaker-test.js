@@ -5,8 +5,10 @@ import { Counter, Trend } from 'k6/metrics';
 // Métricas para distinguir respostas normais (201) vs Circuit Breaker aberto (503)
 const ordersConfirmed201 = new Counter('orders_confirmed_201');
 const circuitOpen503 = new Counter('circuit_breaker_open_503');
+const transient502 = new Counter('payment_failed_before_open_502');
 const otherErrors = new Counter('unexpected_errors');
 const orderLatency = new Trend('order_request_latency_ms');
+const openCircuitLatency = new Trend('fail_fast_503_latency_ms');
 
 export const options = {
   scenarios: {
@@ -28,6 +30,11 @@ export const options = {
       maxDuration: '3m30s',
       exec: 'injectFaults',
     },
+  },
+  thresholds: {
+    orders_confirmed_201: ['count > 0'],
+    circuit_breaker_open_503: ['count > 0'],
+    unexpected_errors: ['count == 0'],
   },
 };
 
@@ -56,13 +63,16 @@ export function sendOrder() {
     ordersConfirmed201.add(1);
   } else if (res.status === 503) {
     circuitOpen503.add(1);
+    openCircuitLatency.add(res.timings.duration);
+  } else if (res.status === 502) {
+    transient502.add(1);
   } else {
     otherErrors.add(1);
   }
 
   check(res, {
-    'Order Confirmed (201)': (r) => r.status === 201,
-    'Circuit Breaker Open / Fail-Fast (503)': (r) => r.status === 503,
+    'Resposta esperada (201 Confirmado | 502 Falha | 503 Fail-Fast)': (r) =>
+      [201, 502, 503].includes(r.status),
   });
 }
 

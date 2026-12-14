@@ -1,5 +1,5 @@
 import http from "k6/http";
-import { check } from "k6";
+import { check, sleep } from 'k6';
 import { Counter, Trend } from "k6/metrics";
 
 // Métricas personalizadas para contagem e comparação de latência
@@ -90,10 +90,10 @@ export default function (data) {
     timeout: "15s",
   };
 
- // Tentar enviar a encomenda (POST /orders) com até 5 tentativas em caso de falha de rede
+ // Reenvia caso o túnel local (kubectl port-forward) recuse a ligação TCP no pico inicial
   let res = http.post(`${BASE_URL}/orders`, payload, params);
-  for (let attempt = 0; attempt < 5 && res.status === 0; attempt++) {
-    sleep(0.2)
+  for (let attempt = 0; attempt < 10 && res.status === 0; attempt++) {
+    sleep(0.05 + Math.random() * 0.2);
     res = http.post(`${BASE_URL}/orders`, payload, params);
   }
 
@@ -101,68 +101,67 @@ export default function (data) {
     // Saga concluída com sucesso (Reserva -> Pagamento -> Confirmação)
     sagaSuccessCount.add(1);
     sagaSuccessLatency.add(res.timings.duration);
-  } else if (
-    res.status === 409 ||
-    res.status === 400 ||
-    res.status === 502 ||
-    res.status === 503
-  ) {
+  } else if ([409, 400, 502, 503].includes(res.status)) {
     // Saga abortada por falta de stock ou compensada
     sagaCompensatedCount.add(1);
     sagaCompensatedLatency.add(res.timings.duration);
   } else {
     sagaUnexpectedCount.add(1);
-    console.error(
-      `[VU ${__VU}] Erro inesperado: HTTP ${res.status} - ${res.body}`,
-    );
   }
 
   check(res, {
-    "Saga Concluída (201)": (r) => r.status === 201,
-    "Saga Abortada/Compensada (409/400/502/503)": (r) =>
-      [409, 400, 502, 503].includes(r.status),
+    'Saga processada (201 Confirmada | 409/502/503 Abortada/Compensada)': (r) =>
+      [201, 409, 400, 502, 503].includes(r.status),
   });
 }
 
 // 3. Validar consistência final entre Inventory, Order e Payment
 export function teardown(data) {
-  console.log("\nA auditar consistência entre os microsserviços...");
+  console.log('\nA auditar consistência entre os microsserviços (Inventory, Order, Payment)...');
 
   // Consultar estado final no Inventory
   const resInv = http.get(`${INVENTORY_URL}/inventory/${data.eventId}`);
   if (resInv.status === 200) {
     const invData = JSON.parse(resInv.body);
     console.log(
-      `Evento ${data.eventId}: Total=${invData.total_tickets} | Disponíveis=${invData.available_tickets}`,
+      `[Inventory] Evento ${data.eventId}: Total=${invData.total_tickets} | Disponíveis=${invData.available_tickets}`
     );
 
     check(invData, {
-      "Consistência Inventory: Stock final é exatamente 0 ": (
-        d,
-      ) => d.available_tickets === 0,
+      'Consistência Inventory: Stock final é exatamente 0': (d) =>
+        d.available_tickets === 0,
     });
-  } else {
-    console.warn(
-      `Não foi possível ler stock final: HTTP ${resInv.status}`,
-    );
   }
 
-  // Consultar métricas Prometheus dos serviços para cruzar os totais exatos
+  // Consultar métricas Prometheus do Order Service
   const orderMetrics = http.get(`${ORDER_URL}/metrics`);
   if (orderMetrics.status === 200) {
     const initiatedMatch = orderMetrics.body.match(
-      /saga_transactions_initiated_total(?:\{[^}]*\})?\s+(\d+)/,
+      /saga_transactions_initiated_total(?:\{[^}]*\})?\s+(\d+)/
     );
     const successMatch = orderMetrics.body.match(
-      /saga_transactions_success_total(?:\{[^}]*\})?\s+(\d+)/,
+      /saga_transactions_success_total(?:\{[^}]*\})?\s+(\d+)/
     );
     const abortedMatch = orderMetrics.body.match(
-      /saga_transactions_aborted_total(?:\{[^}]*\})?\s+(\d+)/,
+      /saga_transactions_aborted_total(?:\{[^}]*\})?\s+(\d+)/
     );
     console.log(
-      `Iniciadas=${initiatedMatch ? initiatedMatch[1] : "?"} | Sucesso=${
-        successMatch ? successMatch[1] : "?"
-      } | Abortadas=${abortedMatch ? abortedMatch[1] : "?"}`,
+      `[Order] Sagas Iniciadas=${initiatedMatch ? initiatedMatch[1] : '?'} | Sucesso=${
+        successMatch ? successMatch[1] : '?'
+      } | Abortadas=${abortedMatch ? abortedMatch[1] : '?'}`
+    );
+  }
+
+  // Consultar métricas Prometheus do Payment Service
+  const paymentMetrics = http.get(`${PAYMENT_URL}/metrics`);
+  if (paymentMetrics.status === 200) {
+    const pay201Match = paymentMetrics.body.match(
+      /payment_requests_total\{[^}]*http_status="201"[^}]*\}\s+(\d+)/
+    );
+    console.log(
+      `[Payment] Total de pagamentos aprovados (HTTP 201) acumulados=${
+        pay201Match ? pay201Match[1] : '?'
+      }`
     );
   }
 }

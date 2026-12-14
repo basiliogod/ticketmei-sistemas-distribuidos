@@ -5,7 +5,7 @@ import { Counter, Rate, Trend } from 'k6/metrics';
 // Métricas personalizadas para analisar o impacto do failover Raft
 const reserveSuccessTotal = new Counter('raft_reserve_success_total');
 const reserveConflictTotal = new Counter('raft_reserve_out_of_stock_total');
-const reserveErrorTotal = new Counter('raft_reserve_transient_errors_total');
+const reserveElection503Total = new Counter('raft_reserve_election_503_total');
 const reserveErrorRate = new Rate('raft_reserve_error_rate');
 const reserveLatencyMs = new Trend('raft_reserve_latency_ms');
 
@@ -23,7 +23,7 @@ export const options = {
     },
   },
   thresholds: {
-    raft_reserve_transient_errors_total: ['count >= 0'],
+    raft_reserve_success_total: ['count > 0'],
   },
 };
 
@@ -80,13 +80,14 @@ export default function (data) {
     reserveConflictTotal.add(1);
     reserveErrorRate.add(false);
   } else {
-    // Erros temporários
-    reserveErrorTotal.add(1);
+    // 503 transitório durante a janela de eleição Raft (300-600ms)
+    reserveElection503Total.add(1);
     reserveErrorRate.add(true);
   }
 
   check(res, {
-    'Reserva aceite (200/201) ou sem stock (409)': (r) => [200, 201, 409].includes(r.status),
+    'Reserva aceite (200/201), sem stock (409) ou eleição em curso (503)': (r) =>
+      [200, 201, 409, 503].includes(r.status),
   });
 
   // Pausa para simular fluxo contínuo sem saturar de imediato o proxy local
