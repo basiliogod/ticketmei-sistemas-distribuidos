@@ -220,7 +220,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "process_resident_memory_bytes{job=~\"api-gateway|catalog|order|notification|payment|inventory\"}",
+          "expr": "max by (job, pod) (process_resident_memory_bytes{job=~\"api-gateway|catalog|order|notification|payment|inventory\"})",
           "format": "time_series",
           "instant": false,
           "legendFormat": "{{job}} {{pod}}",
@@ -2283,7 +2283,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "raft_is_leader",
+          "expr": "max by (pod) (raft_is_leader)",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -2320,7 +2320,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "raft_current_term",
+          "expr": "max by (pod) (raft_current_term)",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
@@ -2355,7 +2355,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "raft_commit_index",
+          "expr": "max by (pod) (raft_commit_index)",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
