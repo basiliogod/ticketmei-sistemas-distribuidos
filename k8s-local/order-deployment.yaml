@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
       - name: order
-        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/order:6c22fa9168265ad4337c6af113e4a19c35b51f9c
+        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/order:28d509d0025d9b6944272bc05c8333dd38b05ca1
         ports:
         - containerPort: 8002
         env:
