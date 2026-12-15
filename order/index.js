@@ -270,7 +270,6 @@ async function releaseInventoryCompensation({ event_id, quantity, order_id }) {
 
       if (response.ok) {
         sagaCompensationsExecutedTotal.inc({ outcome: 'success' });
-        console.log(`[Saga] Compensação concluída para order_id=${order_id}`);
         return true;
       }
     } catch (err) {
@@ -450,8 +449,9 @@ app.post('/orders', async (req, res) => {
 
     // Falha no Passo 2 por Circuit Breaker OPEN (compensação já executada)
     if (error.isCircuitOpen) {
+      const origem = cbStateBeforePayment === CB_STATE.HALF_OPEN ? 'HALF-OPEN -> OPEN' : 'OPEN';
       console.log(
-        `[Saga] Abortada e Compensada (Passo 2 - Circuit Breaker OPEN): order_id=${order.id}, event_id=${order.event_id}`
+        `[Saga] Abortada e Compensada (Passo 2 - Circuit Breaker ${origem}): order_id=${order.id}, event_id=${order.event_id}`
       );
       return res.status(503).json({
         error: 'Payment system unavailable, try again later',
