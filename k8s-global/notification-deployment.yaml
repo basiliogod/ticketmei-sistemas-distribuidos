@@ -19,7 +19,7 @@ spec:
         runAsUser: 1000
       containers:
       - name: notification
-        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/notification:6c22fa9168265ad4337c6af113e4a19c35b51f9c
+        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/notification:236f6ddc93f86b2a058010b73ed6fd2367141108
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -31,10 +31,6 @@ spec:
         env:
         - name: PORT
           value: "8003"
-        - name: RABBITMQ_HOST
-          value: "rabbitmq.rabbitmq-system.svc.cluster.local"
-        - name: RABBITMQ_VHOST
-          value: "/grupo09"
         - name: RABBITMQ_USER
           valueFrom:
             secretKeyRef:
@@ -45,6 +41,16 @@ spec:
             secretKeyRef:
               name: grupo09-user-user-credentials
               key: password
+        - name: RABBITMQ_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: service-env
+              key: RABBITMQ_HOST
+        - name: RABBITMQ_VHOST
+          valueFrom:
+            configMapKeyRef:
+              name: service-env
+              key: RABBITMQ_VHOST
         resources:
           requests:
             cpu: 15m

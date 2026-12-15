@@ -124,7 +124,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(process_cpu_seconds_total{namespace=\"grupo09\", job=~\"api-gateway|catalog|order|notification|payment|inventory\"}[1m])) by (job) * 100",
+          "expr": "sum(rate(process_cpu_seconds_total{namespace=\"grupo09\", job=~\"api-gateway|catalog|order|notification|payment|inventory\"}[5m])) by (job) * 100",
           "format": "time_series",
           "instant": false,
           "legendFormat": "{{job}}",
@@ -329,7 +329,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(gateway_requests_total{namespace=\"grupo09\"}[1m]))",
+          "expr": "sum(rate(gateway_requests_total{namespace=\"grupo09\"}[5m]))",
           "format": "time_series",
           "instant": false,
           "legendFormat": "Total RPS",
@@ -429,7 +429,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum(rate(gateway_request_duration_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(gateway_request_duration_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "format": "time_series",
           "instant": false,
           "legendFormat": "p95 Latency",
@@ -442,7 +442,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.99, sum(rate(gateway_request_duration_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.99, sum(rate(gateway_request_duration_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "format": "time_series",
           "instant": false,
           "legendFormat": "p99 Latency",
@@ -518,7 +518,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "(sum(rate(gateway_requests_total{namespace=\"grupo09\", http_status=~\"5..\"}[1m])) or vector(0)) / (sum(rate(gateway_requests_total{namespace=\"grupo09\"}[1m])) > 0) * 100 or vector(0)",
+          "expr": "(sum(rate(gateway_requests_total{namespace=\"grupo09\", http_status=~\"5..\"}[5m])) or vector(0)) / (sum(rate(gateway_requests_total{namespace=\"grupo09\"}[5m])) > 0) * 100 or vector(0)",
           "format": "time_series",
           "instant": false,
           "legendFormat": "Error Rate (5xx)",
@@ -618,7 +618,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(gateway_requests_total{namespace=\"grupo09\", http_status=\"429\"}[1m])) or vector(0)",
+          "expr": "sum(rate(gateway_requests_total{namespace=\"grupo09\", http_status=\"429\"}[5m])) or vector(0)",
           "format": "time_series",
           "instant": false,
           "legendFormat": "HTTP 429 (Rate Limited)",
@@ -727,7 +727,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(catalog_requests_total{namespace=\"grupo09\"}[1m])) by (endpoint)",
+          "expr": "sum(rate(catalog_requests_total{namespace=\"grupo09\"}[5m])) by (endpoint)",
           "format": "time_series",
           "instant": false,
           "legendFormat": "{{endpoint}}",
@@ -823,7 +823,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum(rate(catalog_request_duration_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(catalog_request_duration_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "format": "time_series",
           "instant": false,
           "legendFormat": "Catalog p95 Duration",
@@ -997,7 +997,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(orders_initiated_total{namespace=\"grupo09\"}[1m])) or vector(0)",
+          "expr": "sum(rate(orders_initiated_total{namespace=\"grupo09\"}[5m])) or vector(0)",
           "format": "time_series",
           "instant": false,
           "legendFormat": "Creation Rate",
@@ -1237,7 +1237,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(circuit_breaker_fallbacks_total{namespace=\"grupo09\"}[1m])) or vector(0)",
+          "expr": "sum(rate(circuit_breaker_fallbacks_total{namespace=\"grupo09\"}[5m])) or vector(0)",
           "format": "time_series",
           "instant": false,
           "legendFormat": "Fail-Fast Fallbacks / s",
@@ -1333,7 +1333,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(payment_client_requests_total{namespace=\"grupo09\"}[1m])) by (status)",
+          "expr": "sum(rate(payment_client_requests_total{namespace=\"grupo09\"}[5m])) by (status)",
           "format": "time_series",
           "instant": false,
           "legendFormat": "Client Req ({{status}})",
@@ -1604,7 +1604,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(inventory_requests_total{namespace=\"grupo09\"}[1m])) by (endpoint, http_status) or sum(rate(http_requests_total{namespace=\"grupo09\", job=\"inventory\"}[1m])) by (path, status)",
+          "expr": "sum(rate(inventory_requests_total{namespace=\"grupo09\"}[5m])) by (endpoint, http_status) or sum(rate(http_requests_total{namespace=\"grupo09\", job=\"inventory\"}[5m])) by (path, status)",
           "legendFormat": "{{endpoint}} ({{http_status}})",
           "range": true,
           "refId": "A"
@@ -1656,7 +1656,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum(rate(inventory_request_duration_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(inventory_request_duration_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "legendFormat": "Inventory p95 Latency",
           "range": true,
           "refId": "A"
@@ -1667,7 +1667,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.99, sum(rate(inventory_request_duration_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.99, sum(rate(inventory_request_duration_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "legendFormat": "Inventory p99 Latency",
           "range": true,
           "refId": "B"
@@ -1826,7 +1826,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(payment_requests_total{namespace=\"grupo09\"}[1m])) by (http_status)",
+          "expr": "sum(rate(payment_requests_total{namespace=\"grupo09\"}[5m])) by (http_status)",
           "format": "time_series",
           "instant": false,
           "legendFormat": "HTTP {{http_status}}",
@@ -1926,7 +1926,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum(rate(payment_processing_duration_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(payment_processing_duration_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "format": "time_series",
           "instant": false,
           "legendFormat": "Payment p95 Latency",
@@ -1939,7 +1939,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.99, sum(rate(payment_processing_duration_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.99, sum(rate(payment_processing_duration_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "format": "time_series",
           "instant": false,
           "legendFormat": "Payment p99 Latency",
@@ -2143,7 +2143,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum(rate(notification_processing_duration_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(notification_processing_duration_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "format": "time_series",
           "instant": false,
           "legendFormat": "p95 Duration (~100ms)",
@@ -2239,10 +2239,10 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "rabbitmq_queue_messages{vhost=\"/grupo09\"}",
+          "expr": "max by (queue) (notification_queue_messages_ready{namespace=\"grupo09\"})",
           "format": "time_series",
           "instant": false,
-          "legendFormat": "Total Messages in Queue",
+          "legendFormat": "Ready messages ({{queue}})",
           "range": true,
           "refId": "A"
         }
@@ -2387,7 +2387,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "histogram_quantile(0.95, sum(rate(raft_replication_latency_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(raft_replication_latency_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "legendFormat": "p95",
           "refId": "A"
         },
@@ -2396,7 +2396,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "histogram_quantile(0.99, sum(rate(raft_replication_latency_seconds_bucket{namespace=\"grupo09\"}[1m])) by (le))",
+          "expr": "histogram_quantile(0.99, sum(rate(raft_replication_latency_seconds_bucket{namespace=\"grupo09\"}[5m])) by (le))",
           "legendFormat": "p99",
           "refId": "B"
         }

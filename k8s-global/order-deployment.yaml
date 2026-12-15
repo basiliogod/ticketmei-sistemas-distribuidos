@@ -36,10 +36,6 @@ spec:
             configMapKeyRef:
               name: service-env
               key: PAYMENT_URL
-        - name: RABBITMQ_HOST
-          value: "rabbitmq.rabbitmq-system.svc.cluster.local"
-        - name: RABBITMQ_VHOST
-          value: "/grupo09"
         - name: RABBITMQ_USER
           valueFrom:
             secretKeyRef:
@@ -50,6 +46,16 @@ spec:
             secretKeyRef:
               name: grupo09-user-user-credentials
               key: password
+        - name: RABBITMQ_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: service-env
+              key: RABBITMQ_HOST
+        - name: RABBITMQ_VHOST
+          valueFrom:
+            configMapKeyRef:
+              name: service-env
+              key: RABBITMQ_VHOST
         - name: INVENTORY_URL
           valueFrom:
             configMapKeyRef:

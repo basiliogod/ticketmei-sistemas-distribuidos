@@ -15,5 +15,6 @@ data:
   PAYMENT_URL: "http://payment:8004"
   REDIS_URL: "redis://redis:6379"
   INVENTORY_URL: "http://inventory:8005"
-  RABBITMQ_HOST: "rabbitmq.rabbitmq-system.svc.cluster.local"
+  # O ponto final evita aplicar os sufixos de pesquisa DNS do pod.
+  RABBITMQ_HOST: "rabbitmq.rabbitmq-system.svc.cluster.local."
   RABBITMQ_VHOST: "/grupo09"

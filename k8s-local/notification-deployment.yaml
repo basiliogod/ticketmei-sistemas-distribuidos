@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
       - name: notification
-        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/notification:6c22fa9168265ad4337c6af113e4a19c35b51f9c
+        image: ghcr.io/basiliogod/ticketmei-sistemas-distribuidos/notification:236f6ddc93f86b2a058010b73ed6fd2367141108
         ports:
         - containerPort: 8003
         env:
