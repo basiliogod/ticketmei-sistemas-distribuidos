@@ -439,6 +439,9 @@ app.post('/orders', async (req, res) => {
     // Falha logo no Passo 1 (Inventory sem stock)
     if (!inventoryReserved) {
       const statusCode = error.status === 404 || error.status === 400 || error.status === 409 ? error.status : 409;
+      console.log(
+        `[Saga] Abortada (Passo 1 - Inventory): order_id=${order.id}, event_id=${order.event_id}, HTTP=${statusCode}, motivo="${error.message}"`
+      );
       return res.status(statusCode).json({
         error: error.message || 'Stock insuficiente para o evento.',
         order,
@@ -447,12 +450,18 @@ app.post('/orders', async (req, res) => {
 
     // Falha no Passo 2 por Circuit Breaker OPEN (compensação já executada)
     if (error.isCircuitOpen) {
+      console.log(
+        `[Saga] Abortada e Compensada (Passo 2 - Circuit Breaker OPEN): order_id=${order.id}, event_id=${order.event_id}`
+      );
       return res.status(503).json({
         error: 'Payment system unavailable, try again later',
       });
     }
 
     // Falha pontual no Passo 2 (compensação já executada)
+    console.log(
+      `[Saga] Abortada e Compensada (Passo 2 - Payment falhou): order_id=${order.id}, event_id=${order.event_id}, motivo="${error.message}"`
+    );
     return res.status(502).json({
       error: 'Falha ao processar pagamento. Reserva de bilhetes revertida.',
       order,
