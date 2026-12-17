@@ -1719,8 +1719,8 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "inventory_available_tickets",
-          "legendFormat": "Evento {{event_id}}",
+          "expr": "inventory_available_tickets and on(instance) (up == 1)",
+          "legendFormat": "{{pod}} - Evento {{event_id}}",
           "range": true,
           "refId": "A"
         }
