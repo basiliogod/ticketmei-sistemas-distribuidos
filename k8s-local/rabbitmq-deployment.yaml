@@ -36,11 +36,11 @@ spec:
               key: RABBITMQ_DEFAULT_PASS
         resources:
           requests:
-            cpu: 100m
-            memory: 128Mi
+            cpu: 200m
+            memory: 256Mi
           limits:
-            cpu: 500m
-            memory: 512Mi
+            cpu: 1000m
+            memory: 768Mi
         command:
         - sh
         - -c
@@ -51,9 +51,9 @@ spec:
             - rabbitmq-diagnostics
             - -q
             - ping
-          initialDelaySeconds: 15
-          periodSeconds: 10
-          timeoutSeconds: 5
+          initialDelaySeconds: 30
+          periodSeconds: 15
+          timeoutSeconds: 15
           failureThreshold: 5
 ---
 apiVersion: v1
