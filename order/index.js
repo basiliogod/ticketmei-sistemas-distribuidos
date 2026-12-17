@@ -371,6 +371,7 @@ app.post('/orders', async (req, res) => {
   sagaTransactionsInitiatedTotal.inc();
 
   let inventoryReserved = false;
+  let cbStateBeforePayment = cbState;
 
   try {
     // PASSO 1: Reservar stock no Inventory
@@ -382,6 +383,7 @@ app.post('/orders', async (req, res) => {
     inventoryReserved = true;
 
     // PASSO 2: Processar pagamento (com Circuit Breaker + Retry com Jitter)
+    cbStateBeforePayment = cbState;
     await processPaymentWithResilience({
       order_id: order.id,
       amount: order.total_amount,
